@@ -30,7 +30,7 @@ import {
   List,
   RefreshCw,
 } from 'lucide-react';
-import { api, getPdfDownloadUrl } from './api';
+import { api, descargarPdfAutenticado } from './api';
 import { AdminPanel, AdminSubTab } from './components/AdminPanel';
 import { VERSION_DISPLAY, VERSION_TOOLTIP } from './version';
 
@@ -1315,15 +1315,19 @@ export function App() {
                                 <Eye className="w-3.5 h-3.5" />
                                 Ver Desglose
                               </button>
-                              <a
-                                href={getPdfDownloadUrl(`/liquidaciones/${l.id}/pdf`)}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  descargarPdfAutenticado(
+                                    `/liquidaciones/${l.id}/pdf`,
+                                    `liquidacion${l.rut}_${l.periodo}.pdf`
+                                  )
+                                }
                                 className="flex-1 py-2 px-3 rounded-lg text-xs font-bold bg-[#016098] text-white hover:bg-[#024a8d] transition flex items-center justify-center gap-1.5 shadow-sm"
                               >
                                 <Download className="w-3.5 h-3.5" />
                                 Descargar PDF
-                              </a>
+                              </button>
                             </div>
                           </div>
                         ))}
@@ -1388,15 +1392,19 @@ export function App() {
                                       <Eye className="w-3.5 h-3.5" />
                                       Ver Detalle
                                     </button>
-                                    <a
-                                      href={getPdfDownloadUrl(`/liquidaciones/${l.id}/pdf`)}
-                                      target="_blank"
-                                      rel="noreferrer"
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        descargarPdfAutenticado(
+                                          `/liquidaciones/${l.id}/pdf`,
+                                          `liquidacion${l.rut}_${l.periodo}.pdf`
+                                        )
+                                      }
                                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#016098] text-white hover:bg-[#024a8d] transition shadow-sm"
                                     >
                                       <Download className="w-3.5 h-3.5" />
                                       Descargar PDF
-                                    </a>
+                                    </button>
                                   </td>
                                 </tr>
                               ))}
@@ -1444,15 +1452,19 @@ export function App() {
                       )}
                     </div>
 
-                    <a
-                      href={getPdfDownloadUrl('/certificados/antiguedad/pdf')}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        descargarPdfAutenticado(
+                          '/certificados/antiguedad/pdf',
+                          `antiguedad${user?.rut || ''}.pdf`
+                        )
+                      }
                       className="w-full sm:w-auto sm:self-start bg-[#016098] hover:bg-[#024a8d] text-white font-bold py-3 px-6 rounded-lg text-sm flex items-center justify-center gap-2 shadow-sm transition"
                     >
                       <Download className="w-4 h-4" />
                       Descargar Certificado de Antigüedad (PDF)
-                    </a>
+                    </button>
                   </div>
                 </div>
               )}
@@ -1873,14 +1885,18 @@ export function App() {
               </div>
               <div className="flex items-center gap-2">
                 {detalleModal?.personal && (
-                  <a
-                    href={getPdfDownloadUrl(`/liquidaciones/${detalleModal.personal.id}/pdf`)}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      descargarPdfAutenticado(
+                        `/liquidaciones/${detalleModal.personal.id}/pdf`,
+                        `liquidacion${detalleModal.personal.rut}_${detalleModal.personal.periodo}.pdf`
+                      )
+                    }
                     className="bg-[#39BABD] hover:bg-[#2c989b] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5"
                   >
                     <Download className="w-4 h-4" /> Descargar PDF Oficial
-                  </a>
+                  </button>
                 )}
                 <button onClick={() => setDetalleModal(null)}>
                   <X className="w-5 h-5" />

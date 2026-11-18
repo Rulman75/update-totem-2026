@@ -22,14 +22,18 @@ import { generarPdfCertificadoAntiguedad, generarPdfLiquidacion } from './servic
 
 dotenv.config();
 
-// Bypass corporate proxy TLS inspection for Neon PostgreSQL pooler
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-const origCreateSecureContext = tls.createSecureContext;
-(tls as any).createSecureContext = (options: any) => {
-  return origCreateSecureContext(options);
-};
+// En entorno de desarrollo local con proxy corporativo hacia Neon, permitir conexión al pooler
+if (process.env.DATABASE_URL?.includes('neon.tech')) {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+  const origCreateSecureContext = tls.createSecureContext;
+  (tls as any).createSecureContext = (options: any) => {
+    return origCreateSecureContext(options);
+  };
+}
 
 const app = express();
+app.disable('x-powered-by');
+
 const prisma = new PrismaClient();
 const PORT = Number(process.env.PORT || 3001);
 const JWT_SECRET = process.env.JWT_SECRET || 'totem_cmds_2026_super_secret_jwt_key';
@@ -37,7 +41,21 @@ const LEGACY_UPLOAD_DIR =
   process.env.UPLOAD_DIR || 'U:\\BKP-TOTEM-WEB\\html\\totem-admin\\public\\upload';
 
 app.use(cors());
-app.use(express.json({ limit: '20mb' }));
+app.use(express.json({ limit: '10mb' }));
+
+// Cabeceras de Seguridad HTTP (Hardening OWASP)
+app.use((req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '0');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+  }
+  next();
+});
 
 // Exponer logos institucionales para cabeceras si el frontend los requiere
 app.use('/assets', express.static(path.join(__dirname, '../assets')));
@@ -46,6 +64,67 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 100 * 1024 * 1024 }, // 100MB max para archivos Renta CSV
 });
+
+// Control Anti-Fuerza Bruta en memoria (Rate Limiter para Login y Recuperación de Clave)
+interface RateLimitEntry {
+  count: number;
+  firstAttemptAt: number;
+  blockedUntil: number;
+}
+const authRateLimitMap = new Map<string, RateLimitEntry>();
+const RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutos
+const MAX_ATTEMPTS_PER_ACCOUNT = 5;
+const MAX_ATTEMPTS_PER_IP = 20;
+
+function obtenerIpCliente(req: Request): string {
+  return (
+    (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+    req.socket.remoteAddress ||
+    '127.0.0.1'
+  );
+}
+
+function verificarBloqueoRateLimit(key: string, maxAttempts: number): { bloqueado: boolean; minutosRestantes: number } {
+  const now = Date.now();
+  const entry = authRateLimitMap.get(key);
+  if (!entry) return { bloqueado: false, minutosRestantes: 0 };
+
+  if (entry.blockedUntil > now) {
+    const minutosRestantes = Math.max(1, Math.ceil((entry.blockedUntil - now) / 60000));
+    return { bloqueado: true, minutosRestantes };
+  }
+
+  if (now - entry.firstAttemptAt > RATE_WINDOW_MS) {
+    authRateLimitMap.delete(key);
+    return { bloqueado: false, minutosRestantes: 0 };
+  }
+
+  if (entry.count >= maxAttempts) {
+    entry.blockedUntil = now + RATE_WINDOW_MS;
+    authRateLimitMap.set(key, entry);
+    return { bloqueado: true, minutosRestantes: 15 };
+  }
+
+  return { bloqueado: false, minutosRestantes: 0 };
+}
+
+function registrarIntentoFallidoRateLimit(key: string, maxAttempts: number) {
+  const now = Date.now();
+  const entry = authRateLimitMap.get(key);
+  if (!entry || now - entry.firstAttemptAt > RATE_WINDOW_MS) {
+    authRateLimitMap.set(key, { count: 1, firstAttemptAt: now, blockedUntil: 0 });
+    return;
+  }
+  entry.count += 1;
+  if (entry.count >= maxAttempts) {
+    entry.blockedUntil = now + RATE_WINDOW_MS;
+  }
+  authRateLimitMap.set(key, entry);
+}
+
+function limpiarRateLimit(key: string) {
+  authRateLimitMap.delete(key);
+}
 
 interface AuthUserPayload {
   id: number;
@@ -72,10 +151,7 @@ async function registrarAuditoria(
   overrideUser?: { rutFmt: string; nombreCompleto?: string | null; rol: string }
 ) {
   try {
-    const ip =
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.socket.remoteAddress ||
-      '127.0.0.1';
+    const ip = obtenerIpCliente(req);
     const userAgent = req.headers['user-agent'] || 'Desconocido';
 
     const rutUsuario = overrideUser?.rutFmt || req.user?.rutFmt || 'ANÓNIMO';
@@ -101,11 +177,10 @@ async function registrarAuditoria(
 
 function autenticarJWT(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
-  const tokenQuery = req.query.token as string | undefined;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : tokenQuery;
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
 
   if (!token) {
-    res.status(401).json({ error: 'No autenticado. Token requerido.' });
+    res.status(401).json({ error: 'No autenticado. Token de sesión requerido.' });
     return;
   }
 
@@ -131,6 +206,20 @@ function mascararEmail(email: string | null | undefined): string | null {
   const [local, domain] = email.split('@');
   if (local.length <= 2) return `${local[0]}***@${domain}`;
   return `${local.slice(0, 2)}${'*'.repeat(Math.min(local.length - 2, 5))}@${domain}`;
+}
+
+function mascararNombre(nombre: string | null | undefined): string {
+  if (!nombre) return 'Funcionario CMDS';
+  return nombre
+    .trim()
+    .split(/\s+/)
+    .map((p) => (p.length <= 2 ? p : `${p.slice(0, 2)}${'*'.repeat(Math.min(p.length - 2, 4))}`))
+    .join(' ');
+}
+
+function sanitizarUsuario<T extends Record<string, any>>(u: T): Omit<T, 'passwordHash'> {
+  const { passwordHash: _omit, ...resto } = u;
+  return resto;
 }
 
 async function buscarUsuarioPorRutInput(input: string) {
@@ -181,7 +270,7 @@ async function obtenerRentasFuncionario(personal: {
       where: { periodo: personal.periodo },
     });
     if (proc?.nomArchRenta) {
-      const rPath = path.join(LEGACY_UPLOAD_DIR, proc.nomArchRenta);
+      const rPath = path.join(LEGACY_UPLOAD_DIR, path.basename(proc.nomArchRenta));
       if (fs.existsSync(rPath)) {
         const content = fs.readFileSync(rPath, 'latin1');
         const lines = content.split(/\r?\n/);
@@ -239,12 +328,9 @@ async function obtenerRentasFuncionario(personal: {
 // ============================================================================
 
 app.get('/api/health', async (_req: Request, res: Response) => {
-  const totalUsuarios = await prisma.usuario.count();
   res.json({
     status: 'OK',
     servicio: 'Portal Web Totem CMDS 2026',
-    database: 'PostgreSQL (Prisma)',
-    totalUsuarios,
     timestamp: new Date().toISOString(),
   });
 });
@@ -257,7 +343,8 @@ app.get('/api/auth/preguntas-catalogo', async (_req: Request, res: Response) => 
     });
     res.json(preguntas);
   } catch (err: any) {
-    res.status(500).json({ error: 'Error obteniendo catálogo de preguntas.', detalle: err.message });
+    console.error('Error obteniendo catálogo de preguntas:', err);
+    res.status(500).json({ error: 'Error obteniendo catálogo de preguntas.' });
   }
 });
 
@@ -269,12 +356,29 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       return;
     }
 
-    const candidatos = extraerCandidatosRut(String(rut));
-    console.log(`[AUTH] Login intento -> input="${rut}", candidatos=${JSON.stringify(candidatos)}`);
+    const ip = obtenerIpCliente(req);
+    const rutKey = String(rut).replace(/[^0-9kK]/g, '').toUpperCase();
+    const accountKey = `login:${ip}:${rutKey}`;
+    const ipKey = `login_ip:${ip}`;
+
+    const checkAccount = verificarBloqueoRateLimit(accountKey, MAX_ATTEMPTS_PER_ACCOUNT);
+    const checkIp = verificarBloqueoRateLimit(ipKey, MAX_ATTEMPTS_PER_IP);
+    if (checkAccount.bloqueado || checkIp.bloqueado) {
+      const mins = Math.max(checkAccount.minutosRestantes, checkIp.minutosRestantes);
+      await registrarAuditoria(req, 'LOGIN_BLOQUEADO_RATE_LIMIT', 'Auth', {
+        rutInput: rutKey,
+        minutosRestantes: mins,
+      });
+      res.status(429).json({
+        error: `Demasiados intentos fallidos. Por seguridad, espere ${mins} minuto(s) antes de volver a intentar.`,
+      });
+      return;
+    }
 
     const usuario = await buscarUsuarioPorRutInput(String(rut));
     if (!usuario) {
-      console.log(`[AUTH] Usuario no encontrado para input="${rut}"`);
+      registrarIntentoFallidoRateLimit(accountKey, MAX_ATTEMPTS_PER_ACCOUNT);
+      registrarIntentoFallidoRateLimit(ipKey, MAX_ATTEMPTS_PER_IP);
       res.status(401).json({ error: 'RUT o contraseña incorrectos.' });
       return;
     }
@@ -298,9 +402,20 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
     }
 
     if (!valid) {
+      registrarIntentoFallidoRateLimit(accountKey, MAX_ATTEMPTS_PER_ACCOUNT);
+      registrarIntentoFallidoRateLimit(ipKey, MAX_ATTEMPTS_PER_IP);
+      await registrarAuditoria(
+        req,
+        'LOGIN_FALLIDO',
+        'Auth',
+        { rut: usuario.rut },
+        { rutFmt: usuario.rutFmt, nombreCompleto: usuario.nombreCompleto, rol: usuario.rol }
+      );
       res.status(401).json({ error: 'RUT o contraseña incorrectos.' });
       return;
     }
+
+    limpiarRateLimit(accountKey);
 
     // Si el hash era MD5 o PLAIN legado y el usuario no está obligado a cambiar clave inmediatamente, actualizar a bcrypt
     if (needsUpgrade && !usuario.esNuevo) {
@@ -361,7 +476,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     console.error('Error en login:', err);
-    res.status(500).json({ error: 'Error interno al iniciar sesión.', detalle: err.message });
+    res.status(500).json({ error: 'Error interno al iniciar sesión.' });
   }
 });
 
@@ -405,7 +520,8 @@ app.get('/api/auth/me', autenticarJWT, async (req: Request, res: Response) => {
       })),
     });
   } catch (err: any) {
-    res.status(500).json({ error: 'Error obteniendo perfil de sesión.', detalle: err.message });
+    console.error('Error obteniendo perfil de sesión:', err);
+    res.status(500).json({ error: 'Error obteniendo perfil de sesión.' });
   }
 });
 
@@ -417,6 +533,17 @@ app.post('/api/auth/validar-rut', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Debe ingresar su RUT.' });
       return;
     }
+
+    const ip = obtenerIpCliente(req);
+    const ipKey = `validar_rut_ip:${ip}`;
+    const checkIp = verificarBloqueoRateLimit(ipKey, MAX_ATTEMPTS_PER_IP);
+    if (checkIp.bloqueado) {
+      res.status(429).json({
+        error: `Demasiadas consultas seguidas. Intente nuevamente en ${checkIp.minutosRestantes} minuto(s).`,
+      });
+      return;
+    }
+    registrarIntentoFallidoRateLimit(ipKey, MAX_ATTEMPTS_PER_IP);
 
     const usuario = await buscarUsuarioPorRutInput(String(rut));
     if (!usuario) {
@@ -433,7 +560,7 @@ app.post('/api/auth/validar-rut', async (req: Request, res: Response) => {
     res.json({
       rut: usuario.rut,
       rutFmt: usuario.rutFmt,
-      nombreCompleto: usuario.nombreCompleto,
+      nombreCompleto: mascararNombre(usuario.nombreCompleto),
       tienePreguntas: respuestas.length >= 3,
       preguntas: respuestas.map((r) => ({
         orden: r.orden,
@@ -444,7 +571,8 @@ app.post('/api/auth/validar-rut', async (req: Request, res: Response) => {
       emailMascarado: mascararEmail(usuario.email),
     });
   } catch (err: any) {
-    res.status(500).json({ error: 'Error validando RUT.', detalle: err.message });
+    console.error('Error validando RUT:', err);
+    res.status(500).json({ error: 'Error validando RUT.' });
   }
 });
 
@@ -457,6 +585,17 @@ app.post('/api/auth/responder-preguntas', async (req: Request, res: Response) =>
       return;
     }
 
+    const ip = obtenerIpCliente(req);
+    const rutKey = String(rut).replace(/[^0-9kK]/g, '').toUpperCase();
+    const accountKey = `recup:${ip}:${rutKey}`;
+    const checkAccount = verificarBloqueoRateLimit(accountKey, MAX_ATTEMPTS_PER_ACCOUNT);
+    if (checkAccount.bloqueado) {
+      res.status(429).json({
+        error: `Demasiados intentos de recuperación fallidos. Espere ${checkAccount.minutosRestantes} minuto(s).`,
+      });
+      return;
+    }
+
     if (String(nuevaPassword).trim().length < 4) {
       res.status(400).json({ error: 'La nueva contraseña debe tener al menos 4 caracteres.' });
       return;
@@ -464,6 +603,7 @@ app.post('/api/auth/responder-preguntas', async (req: Request, res: Response) =>
 
     const usuario = await buscarUsuarioPorRutInput(String(rut));
     if (!usuario) {
+      registrarIntentoFallidoRateLimit(accountKey, MAX_ATTEMPTS_PER_ACCOUNT);
       res.status(404).json({ error: 'Usuario no encontrado.' });
       return;
     }
@@ -491,11 +631,21 @@ app.post('/api/auth/responder-preguntas', async (req: Request, res: Response) =>
 
     // Exigimos que las 3 respuestas coincidan (o el total de preguntas que tenga registradas)
     if (correctas < guardadas.length) {
+      registrarIntentoFallidoRateLimit(accountKey, MAX_ATTEMPTS_PER_ACCOUNT);
+      await registrarAuditoria(
+        req,
+        'RECUPERACION_CLAVE_FALLIDA',
+        'Auth',
+        { rut: usuario.rut },
+        { rutFmt: usuario.rutFmt, nombreCompleto: usuario.nombreCompleto, rol: usuario.rol }
+      );
       res.status(401).json({
         error: 'Una o más respuestas de seguridad no coinciden con las registradas.',
       });
       return;
     }
+
+    limpiarRateLimit(accountKey);
 
     const passwordHash = await hashearPassword(String(nuevaPassword).trim());
     await prisma.usuario.update({
@@ -520,7 +670,8 @@ app.post('/api/auth/responder-preguntas', async (req: Request, res: Response) =>
       mensaje: 'Su contraseña ha sido actualizada exitosamente. Ya puede iniciar sesión.',
     });
   } catch (err: any) {
-    res.status(500).json({ error: 'Error procesando respuestas de seguridad.', detalle: err.message });
+    console.error('Error procesando respuestas de seguridad:', err);
+    res.status(500).json({ error: 'Error procesando respuestas de seguridad.' });
   }
 });
 
@@ -535,8 +686,12 @@ app.post('/api/auth/cambiar-clave', autenticarJWT, async (req: Request, res: Res
       return;
     }
 
-    // Si no es usuario nuevo, verificamos su contraseña actual si fue enviada
-    if (!usuario.esNuevo && passwordActual) {
+    // Si no es usuario nuevo, exigimos obligatoriamente su contraseña actual
+    if (!usuario.esNuevo) {
+      if (!passwordActual) {
+        res.status(400).json({ error: 'Debe ingresar su contraseña actual para confirmar el cambio.' });
+        return;
+      }
       const { valid } = await verificarPassword(String(passwordActual), usuario.passwordHash);
       if (!valid) {
         res.status(401).json({ error: 'La contraseña actual ingresada no es correcta.' });
@@ -1190,10 +1345,11 @@ app.post('/api/admin/usuarios', autenticarJWT, requerirAdmin, async (req: Reques
 
     res.json({
       mensaje: `Usuario ${usuario.rutFmt} guardado correctamente.`,
-      usuario,
+      usuario: sanitizarUsuario(usuario),
     });
   } catch (err: any) {
-    res.status(500).json({ error: 'Error guardando usuario.', detalle: err.message });
+    console.error('Error guardando usuario:', err);
+    res.status(500).json({ error: 'Error guardando usuario.' });
   }
 });
 
@@ -1251,10 +1407,11 @@ app.patch('/api/admin/usuarios/:rut', autenticarJWT, requerirAdmin, async (req: 
       mensaje: resetPassword
         ? `Clave restablecida a "${claveAsignada}" (se solicitará cambio al ingresar).`
         : 'Usuario actualizado correctamente.',
-      usuario: actualizado,
+      usuario: sanitizarUsuario(actualizado),
     });
   } catch (err: any) {
-    res.status(500).json({ error: 'Error actualizando usuario.', detalle: err.message });
+    console.error('Error actualizando usuario:', err);
+    res.status(500).json({ error: 'Error actualizando usuario.' });
   }
 });
 
@@ -1267,9 +1424,9 @@ app.get('/api/admin/plantillas', autenticarJWT, requerirAdmin, async (_req: Requ
 
     const enriquecidos = procesos.map((p) => {
       const existePersonalCsv =
-        p.nomArchPersonal && fs.existsSync(path.join(LEGACY_UPLOAD_DIR, p.nomArchPersonal));
+        p.nomArchPersonal && fs.existsSync(path.join(LEGACY_UPLOAD_DIR, path.basename(p.nomArchPersonal)));
       const existeRentaCsv =
-        p.nomArchRenta && fs.existsSync(path.join(LEGACY_UPLOAD_DIR, p.nomArchRenta));
+        p.nomArchRenta && fs.existsSync(path.join(LEGACY_UPLOAD_DIR, path.basename(p.nomArchRenta)));
       return {
         ...p,
         respaldoDisponible: Boolean(existePersonalCsv || existeRentaCsv),
@@ -1399,7 +1556,7 @@ app.post(
       let filasRenta = proc.filasRenta;
 
       if (proc.nomArchPersonal) {
-        const pPath = path.join(LEGACY_UPLOAD_DIR, proc.nomArchPersonal);
+        const pPath = path.join(LEGACY_UPLOAD_DIR, path.basename(proc.nomArchPersonal));
         if (fs.existsSync(pPath)) {
           const buf = fs.readFileSync(pPath);
           const resP = await procesarPlantillaPersonal(
@@ -1415,7 +1572,7 @@ app.post(
       }
 
       if (proc.nomArchRenta) {
-        const rPath = path.join(LEGACY_UPLOAD_DIR, proc.nomArchRenta);
+        const rPath = path.join(LEGACY_UPLOAD_DIR, path.basename(proc.nomArchRenta));
         if (fs.existsSync(rPath)) {
           const buf = fs.readFileSync(rPath);
           const resR = await procesarPlantillaRenta(

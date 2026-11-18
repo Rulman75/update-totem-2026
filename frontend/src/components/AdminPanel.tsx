@@ -23,7 +23,7 @@ import {
   Mail,
   ShieldCheck,
 } from 'lucide-react';
-import { api, getPdfDownloadUrl } from '../api';
+import { api, descargarPdfAutenticado } from '../api';
 
 const MESES = [
   { num: 1, nombre: 'Enero' },
@@ -1291,14 +1291,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ activeSubTab, onSelectSu
                     Emitir certificado firmado con los contratos vigentes del funcionario.
                   </p>
                 </div>
-                <a
-                  href={getPdfDownloadUrl(`/certificados/antiguedad/pdf?rut=${inspectorUsuario.rut}`)}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() =>
+                    descargarPdfAutenticado(
+                      `/certificados/antiguedad/pdf?rut=${inspectorUsuario.rut}`,
+                      `antiguedad${inspectorUsuario.rut}.pdf`
+                    )
+                  }
                   className="bg-[#016098] hover:bg-[#024a8d] text-white px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5"
                 >
                   <Award className="w-4 h-4" /> Descargar Certificado PDF
-                </a>
+                </button>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1366,14 +1370,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ activeSubTab, onSelectSu
                             ${Number(l.liquidoPago).toLocaleString('es-CL')}
                           </td>
                           <td className="px-3 py-2.5 text-right">
-                            <a
-                              href={getPdfDownloadUrl(`/liquidaciones/${l.id}/pdf`)}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                descargarPdfAutenticado(
+                                  `/liquidaciones/${l.id}/pdf`,
+                                  `liquidacion${l.rut}_${l.periodo}.pdf`
+                                )
+                              }
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#016098] text-white text-xs font-semibold hover:bg-[#024a8d]"
                             >
                               <Download className="w-3.5 h-3.5" /> PDF
-                            </a>
+                            </button>
                           </td>
                         </tr>
                       ))}
