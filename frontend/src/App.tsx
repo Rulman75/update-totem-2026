@@ -1008,15 +1008,19 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <a
-              href={getPdfDownloadUrl('/certificados/antiguedad/pdf')}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() =>
+                descargarPdfAutenticado(
+                  '/certificados/antiguedad/pdf',
+                  `antiguedad${user?.rut || ''}.pdf`
+                )
+              }
               className="bg-[#016098] hover:bg-[#024a8d] text-white px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
             >
               <Award className="w-4 h-4" />
               Certificado Antigüedad
-            </a>
+            </button>
           </div>
         </header>
 
