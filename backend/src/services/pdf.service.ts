@@ -386,12 +386,15 @@ export async function generarPdfLiquidacion(
           align: 'center',
         });
 
+      const fechaEmisionCl = new Date().toLocaleString('es-CL', {
+        timeZone: 'America/Santiago',
+      });
       doc
         .font('Helvetica-Oblique')
         .fontSize(6.5)
         .fillColor('#64748b')
         .text(
-          `Documento emitido electrónicamente a través del Portal del Funcionario CMDS el ${new Date().toLocaleString('es-CL')}.`,
+          `Documento emitido electrónicamente a través del Portal del Funcionario CMDS el ${fechaEmisionCl}.`,
           28,
           742,
           { width: 556, align: 'center' }
@@ -443,9 +446,19 @@ export async function generarPdfCertificadoAntiguedad(
         .text('R.U.T.: 71.102.600-2', 65, 120, { width: 85, align: 'center' });
 
       const hoy = new Date();
-      const dia = hoy.getDate();
-      const mesTexto = (MESES_NOMBRES[hoy.getMonth() + 1] || '').toLowerCase();
-      const anio = hoy.getFullYear();
+      const partesCl = new Intl.DateTimeFormat('es-CL', {
+        timeZone: 'America/Santiago',
+        day: 'numeric',
+        month: 'numeric',
+        year: 'numeric',
+      }).formatToParts(hoy);
+      const dia = Number(partesCl.find((p) => p.type === 'day')?.value || hoy.getDate());
+      const mesNum = Number(partesCl.find((p) => p.type === 'month')?.value || hoy.getMonth() + 1);
+      const mesTexto = (MESES_NOMBRES[mesNum] || '').toLowerCase();
+      const anio = Number(partesCl.find((p) => p.type === 'year')?.value || hoy.getFullYear());
+      const fechaHoraCl = hoy.toLocaleString('es-CL', {
+        timeZone: 'America/Santiago',
+      });
 
       doc
         .font('Helvetica-Bold')
@@ -543,7 +556,7 @@ export async function generarPdfCertificadoAntiguedad(
         .fontSize(8)
         .fillColor('#64748b')
         .text(
-          `Documento emitido electrónicamente a través del Portal del Funcionario CMDS el ${hoy.toLocaleString('es-CL')}.`,
+          `Documento emitido electrónicamente a través del Portal del Funcionario CMDS el ${fechaHoraCl}.`,
           65,
           700,
           { align: 'center' }

@@ -21,6 +21,7 @@ import { procesarPlantillaPersonal, procesarPlantillaRenta } from './services/cs
 import { generarPdfCertificadoAntiguedad, generarPdfLiquidacion } from './services/pdf.service';
 
 dotenv.config();
+process.env.TZ = 'America/Santiago';
 
 // En entorno de desarrollo local con proxy corporativo hacia Neon, permitir conexión al pooler
 if (process.env.DATABASE_URL?.includes('neon.tech')) {
