@@ -1432,7 +1432,7 @@ export function App() {
                         Certificado de Antigüedad Laboral CMDS
                       </h3>
                       <p className="text-xs text-slate-600 leading-relaxed">
-                        Documento oficial firmado por el Jefe de Remuneraciones de la Corporación Municipal de Desarrollo Social de Antofagasta, que acredita su fecha de ingreso, calidad contractual, establecimiento, cargo y carga horaria vigente.
+                        Documento oficial firmado por el Jefe de Remuneraciones de la Corporación Municipal de Desarrollo Social de Antofagasta, que acredita su fecha de ingreso, calidad contractual, establecimiento y cargo vigente.
                       </p>
 
                       {infoAntiguedad && infoAntiguedad.contratos?.length > 0 && (
@@ -1447,8 +1447,7 @@ export function App() {
                               </div>
                               <div className="text-slate-500">
                                 Calidad: <strong>{c.detalleCont}</strong> · Ingreso CMDS:{' '}
-                                <strong>{c.inicioContrato || '-'}</strong> · Jornada:{' '}
-                                <strong>{c.horas} hrs</strong>
+                                <strong>{c.inicioContrato || '-'}</strong>
                               </div>
                             </div>
                           ))}

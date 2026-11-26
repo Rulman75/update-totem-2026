@@ -504,8 +504,8 @@ export async function generarPdfCertificadoAntiguedad(
 
         const parrafo =
           index === 0
-            ? `Jefe de Remuneraciones de la Corporación Municipal de Desarrollo Social de Antofagasta, certifica que el(la) funcionario(a) Don(ña) ${c.nombreFmt}, Cédula Nacional de Identidad Nº ${c.rutFmt}, presta servicios en esta Corporación en calidad de ${calidad}, ${tramoFechas}, desempeñándose actualmente en ${c.nomUnidad} en el cargo de ${c.descripcionCargo || 'FUNCIONARIO(A)'}, con una jornada de ${c.horas ?? 0} horas cronológicas semanales.`
-            : `Asimismo, registra contrato en calidad de ${calidad}, ${tramoFechas}, desempeñándose en ${c.nomUnidad} en el cargo de ${c.descripcionCargo || 'FUNCIONARIO(A)'}, con una jornada de ${c.horas ?? 0} horas cronológicas semanales.`;
+            ? `Jefe de Remuneraciones de la Corporación Municipal de Desarrollo Social de Antofagasta, certifica que el(la) funcionario(a) Don(ña) ${c.nombreFmt}, Cédula Nacional de Identidad Nº ${c.rutFmt}, presta servicios en esta Corporación en calidad de ${calidad}, ${tramoFechas}, desempeñándose actualmente en ${c.nomUnidad} en el cargo de ${c.descripcionCargo || 'FUNCIONARIO(A)'}.`
+            : `Asimismo, registra contrato en calidad de ${calidad}, ${tramoFechas}, desempeñándose en ${c.nomUnidad} en el cargo de ${c.descripcionCargo || 'FUNCIONARIO(A)'}.`;
 
         doc
           .font('Helvetica')

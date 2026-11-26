@@ -1,6 +1,6 @@
 {
   "name": "totem-cmds-portal",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "private": true,
   "description": "Portal del Funcionario - Totem Web CMDS Antofagasta",
   "scripts": {
